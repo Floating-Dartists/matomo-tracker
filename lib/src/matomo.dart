@@ -18,11 +18,13 @@ import 'package:matomo_tracker/src/logger/log_record.dart';
 import 'package:matomo_tracker/src/logger/logger.dart';
 import 'package:matomo_tracker/src/matomo_action.dart';
 import 'package:matomo_tracker/src/matomo_dispatcher.dart';
+import 'package:matomo_tracker/src/media_info.dart';
 import 'package:matomo_tracker/src/performance_info.dart';
 import 'package:matomo_tracker/src/persistent_queue.dart';
 import 'package:matomo_tracker/src/platform_info/platform_info.dart';
 import 'package:matomo_tracker/src/tracking_order_item.dart';
 import 'package:matomo_tracker/src/visitor.dart';
+import 'package:matomo_tracker/utils/generate_code.dart';
 import 'package:matomo_tracker/utils/lock.dart' as sync;
 import 'package:matomo_tracker/utils/random_alpha_numeric.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -470,6 +472,7 @@ class MatomoTracker {
   /// [path] is a string that identifies the path of the screen where this action
   /// happend. If not `null`, it will be appended to [contentBase] to create a
   /// URL. This combination corresponds with `url`. Also see [attachLastScreenInfo].
+  /// A full URL (starting with `http://` or `https://`) is used as is.
   /// Setting [path] manually will take precedance over [attachLastScreenInfo].
   ///
   /// [campaign] can be a campaign that lead to this action. Setting this multiple
@@ -921,6 +924,52 @@ class MatomoTracker {
     );
   }
 
+  /// Tracks the impression or the progress of a media (video or audio).
+  ///
+  /// Prefer using a `MediaSession`, which calls this method with the correct
+  /// values while the media is playing. The Matomo server needs the
+  /// [Media Analytics](https://plugins.matomo.org/MediaAnalytics) plugin.
+  ///
+  /// The title of the media is also sent as the action name. [referrer] is the
+  /// full URL the user came from.
+  ///
+  /// If there is neither a [pvId] nor a last page view, a `pvId` is generated
+  /// from [MediaInfo.id], so it stays the same for the whole playback.
+  ///
+  /// {@macro pvid_other_track_parameter}
+  ///
+  /// {@macro campaign_and_path_track_parameter}
+  ///
+  /// {@macro dimensions_track_parameter}
+  ///
+  /// {@macro new_visit_track_parameter}
+  void trackMedia({
+    required MediaInfo mediaInfo,
+    String? pvId,
+    String? path,
+    String? referrer,
+    Campaign? campaign,
+    Map<String, String>? dimensions,
+    bool? newVisit,
+  }) {
+    _initializationCheck();
+
+    validateDimension(dimensions);
+    return _track(
+      MatomoAction(
+        mediaInfo: mediaInfo,
+        action: mediaInfo.title,
+        pvId: _inferPvId(pvId) ?? generateCode(mediaInfo.id),
+        path: _inferPath(path),
+        referrer: referrer,
+        campaign: campaign,
+        dimensions: dimensions,
+        userLocale: userLocale,
+        newVisit: _inferNewVisit(newVisit),
+      ),
+    );
+  }
+
   void _track(MatomoAction action) {
     if (_optOut) return;
     queue.add(action.toMap(this));
@@ -1008,8 +1057,21 @@ class MatomoTracker {
     }
   }
 
-  String? _inferPvId(String? pvId) =>
-      pvId ?? (attachLastScreenInfo ? _lastPageView?.pvId : null);
+  /// The `pvId` that is used for actions without one, see
+  /// [attachLastScreenInfo].
+  String? get lastPvId {
+    _initializationCheck();
+    return attachLastScreenInfo ? _lastPageView?.pvId : null;
+  }
+
+  /// The `path` that is used for actions without one, see
+  /// [attachLastScreenInfo].
+  String? get lastPath {
+    _initializationCheck();
+    return attachLastScreenInfo ? _lastPageView?.path : null;
+  }
+
+  String? _inferPvId(String? pvId) => pvId ?? lastPvId;
 
   bool _inferNewVisit(bool? localNewVisit) {
     final globalNewVisit = _newVisit;
@@ -1017,6 +1079,5 @@ class MatomoTracker {
     return localNewVisit ?? globalNewVisit;
   }
 
-  String? _inferPath(String? path) =>
-      path ?? (attachLastScreenInfo ? _lastPageView?.path : null);
+  String? _inferPath(String? path) => path ?? lastPath;
 }

@@ -32,6 +32,8 @@ class MatomoAction {
     this.content,
     this.contentInteraction,
     this.performanceInfo,
+    this.mediaInfo,
+    this.referrer,
   })  :
         // we use clock.now instead of DateTime.now to make testing easier
         _date = clock.now(),
@@ -112,6 +114,11 @@ class MatomoAction {
 
   final PerformanceInfo? performanceInfo;
 
+  final MediaInfo? mediaInfo;
+
+  /// The full URL the user came from, corresponds with `urlref`.
+  final String? referrer;
+
   MatomoAction copyWith({
     String? path,
     String? action,
@@ -137,6 +144,8 @@ class MatomoAction {
     Content? content,
     String? contentInteraction,
     PerformanceInfo? performanceInfo,
+    MediaInfo? mediaInfo,
+    String? referrer,
   }) =>
       MatomoAction(
         path: path ?? this.path,
@@ -163,15 +172,20 @@ class MatomoAction {
         content: content ?? this.content,
         contentInteraction: contentInteraction ?? this.contentInteraction,
         performanceInfo: performanceInfo ?? this.performanceInfo,
+        mediaInfo: mediaInfo ?? this.mediaInfo,
+        referrer: referrer ?? this.referrer,
       );
 
   Map<String, String> toMap(MatomoTracker tracker) {
     final camp = campaign;
     final localPath = path;
 
-    final baseUrl = (localPath != null
-            ? '${tracker.contentBase.removeTrailingSlash()}${localPath.prefixWithSlash()}'
-            : tracker.contentBase)
+    final baseUrl = switch (localPath) {
+      null => tracker.contentBase,
+      _ when localPath.isAbsoluteUrl => localPath,
+      _ =>
+        '${tracker.contentBase.removeTrailingSlash()}${localPath.prefixWithSlash()}',
+    }
         .replaceHashtags();
     final uri = Uri.parse(baseUrl);
     final url = uri
@@ -199,11 +213,13 @@ class MatomoAction {
       if (ping) 'ping': '1',
 
       // According to documentation, pings should not have the ca parameter
-      if ((eventInfo != null || content != null) && !ping) 'ca': '1',
+      if ((eventInfo != null || content != null || mediaInfo != null) && !ping)
+        'ca': '1',
 
       // Recommended parameters
       if (action case final action?) 'action_name': action,
       'url': url,
+      if (referrer case final referrer?) 'urlref': referrer,
       if (campaign?.name case final name?) '_rcn': name,
       if (campaign?.keyword case final keyword?) '_rck': keyword,
       if (tracker.visitor.id case final id?) '_id': id,
@@ -255,12 +271,16 @@ class MatomoAction {
       // We don't need to send the performance info again if this is a ping
       if (performanceInfo case final perfInfo? when !ping) ...perfInfo.toMap(),
 
+      if (mediaInfo case final mediaInfo?) ...mediaInfo.toMap(),
+
       if (dimensions case final dims?) ...dims,
     };
   }
 }
 
 extension on String {
+  bool get isAbsoluteUrl => startsWith('https://') || startsWith('http://');
+
   String removeTrailingSlash() {
     if (endsWith('/')) return substring(0, length - 1);
     return this;
