@@ -55,6 +55,11 @@ const matomoPerformanceInfoTransferTime = Duration(milliseconds: 502);
 const matomoPerformanceInfoDomProcessingTime = Duration(milliseconds: 503);
 const matomoPerformanceInfoDomCompletionTime = Duration(milliseconds: 504);
 const matomoPerformanceInfoOnloadTime = Duration(milliseconds: 505);
+const matomoMediaId = 'abc123';
+const matomoMediaResource = 'https://example.com/movie.mp4';
+const matomoReferrer = 'https://example.com/home';
+const matomoMediaTitle = 'title';
+const matomoMediaPlayerName = 'player';
 Map<String, String> getWantedEventMap(DateTime now, {String? userAgent}) => {
       "idsite": "1",
       "rec": "1",
@@ -103,6 +108,8 @@ Map<String, String> getWantedEventMap(DateTime now, {String? userAgent}) => {
       "pf_dm1": "503",
       "pf_dm2": "504",
       "pf_onl": "505",
+      "urlref": matomoReferrer,
+      ...wantedMediaMap,
     };
 
 // MatomoDisptacher
@@ -194,4 +201,27 @@ final wantedPerformanceInfoMapFull = <String, String>{
   'pf_dm1': matomoPerformanceInfoDomProcessingTime.inMilliseconds.toString(),
   'pf_dm2': matomoPerformanceInfoDomCompletionTime.inMilliseconds.toString(),
   'pf_onl': matomoPerformanceInfoOnloadTime.inMilliseconds.toString(),
+};
+
+// MediaInfo
+const wantedMediaMap = <String, String>{
+  'ma_id': matomoMediaId,
+  'ma_mt': 'video',
+  'ma_re': matomoMediaResource,
+  'ma_st': '0',
+};
+const wantedMediaMapFull = <String, String>{
+  'ma_id': matomoMediaId,
+  'ma_mt': 'audio',
+  'ma_re': matomoMediaResource,
+  'ma_ti': matomoMediaTitle,
+  'ma_pn': matomoMediaPlayerName,
+  'ma_st': '12',
+  'ma_le': '90',
+  'ma_ps': '34',
+  'ma_ttp': '3',
+  'ma_w': '640',
+  'ma_h': '360',
+  'ma_fs': '1',
+  'ma_se': '5,10,35',
 };

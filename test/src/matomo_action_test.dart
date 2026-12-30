@@ -5,6 +5,7 @@ import 'package:matomo_tracker/src/campaign.dart';
 import 'package:matomo_tracker/src/content.dart';
 import 'package:matomo_tracker/src/event_info.dart';
 import 'package:matomo_tracker/src/matomo_action.dart';
+import 'package:matomo_tracker/src/media_info.dart';
 import 'package:matomo_tracker/src/performance_info.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -67,6 +68,12 @@ void main() {
         domCompletionTime: matomoPerformanceInfoDomCompletionTime,
         onloadTime: matomoPerformanceInfoOnloadTime,
       ),
+      mediaInfo: MediaInfo(
+        id: matomoMediaId,
+        type: MediaType.video,
+        resource: matomoMediaResource,
+      ),
+      referrer: matomoReferrer,
     );
   }
 
@@ -318,6 +325,8 @@ void main() {
           unchangedCopy.trackingOrderItems,
         );
         expect(matomoAction.newVisit, unchangedCopy.newVisit);
+        expect(matomoAction.mediaInfo, same(unchangedCopy.mediaInfo));
+        expect(matomoAction.referrer, unchangedCopy.referrer);
         expect(matomoAction.ping, unchangedCopy.ping);
         expect(
           matomoAction.content?.name,
@@ -395,6 +404,7 @@ void main() {
         );
         expect(matomoChangedNewVisit, changedCopy.newVisit);
         expect(matomoAction.ping, changedCopy.ping);
+        expect(matomoAction.mediaInfo, same(changedCopy.mediaInfo));
         expect(
           matomoAction.content?.name,
           changedCopy.content?.name,
@@ -432,6 +442,29 @@ void main() {
       });
     });
   });
+  group('url', () {
+    setUpAll(() {
+      when(() => mockMatomoTracker.visitor).thenReturn(mockVisitor);
+      when(() => mockMatomoTracker.screenResolution)
+          .thenReturn(matomoTrackerScreenResolution);
+      when(() => mockMatomoTracker.contentBase)
+          .thenReturn(matomoTrackerContentBaseUrl);
+      when(() => mockMatomoTracker.siteId).thenReturn(matomoTrackerSiteId);
+    });
+
+    const urls = {
+      '/movie/1': '$matomoTrackerContentBaseUrl/movie/1',
+      'https://other.com/#/movie/1?a=b': 'https://other.com/#/movie/1?a=b',
+      'http://other.com/movie': 'http://other.com/movie',
+      'httpstatus': '$matomoTrackerContentBaseUrl/httpstatus',
+    };
+    for (final MapEntry(key: path, value: url) in urls.entries) {
+      test('it should be $url for the path $path', () {
+        expect(MatomoAction(path: path).toMap(mockMatomoTracker)['url'], url);
+      });
+    }
+  });
+
   group('ca', () {
     setUpAll(() {
       when(() => mockMatomoTracker.visitor).thenReturn(mockVisitor);
@@ -450,6 +483,22 @@ void main() {
       final matomoMap = getCompleteMatomoAction().toMap(mockMatomoTracker);
 
       expect(matomoMap['ca'], '1');
+    });
+
+    test('it should have ca if its a media and not a ping', () {
+      final action = MatomoAction(
+        mediaInfo: MediaInfo(
+          id: matomoMediaId,
+          type: MediaType.video,
+          resource: matomoMediaResource,
+        ),
+      );
+
+      expect(action.toMap(mockMatomoTracker)['ca'], '1');
+      expect(
+        action.copyWith(ping: true).toMap(mockMatomoTracker),
+        isNot(contains('ca')),
+      );
     });
 
     test('it should not have ca if its a ping', () async {

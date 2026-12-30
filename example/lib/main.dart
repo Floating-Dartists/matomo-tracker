@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:example/media_page.dart';
 import 'package:flutter/material.dart';
 import 'package:matomo_tracker/matomo_tracker.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -108,6 +109,13 @@ class MyHomePageState extends State<MyHomePage> with TraceableClientMixin {
                 },
                 child: const Text('Go to OtherPage'),
               ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const MediaPage()),
+              ),
+              child: const Text('Go to MediaPage'),
             ),
             const Outlink(),
             const SearchWidget(),

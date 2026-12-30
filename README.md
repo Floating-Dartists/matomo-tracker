@@ -23,6 +23,7 @@ A fully cross-platform wrap of the Matomo tracking client for Flutter, using the
   - [Using userId](#using-userid)
   - [Opting Out](#opting-out)
   - [Using Dimensions](#using-dimensions)
+  - [Media Tracking](#media-tracking)
   - [Cookieless Tracking](#cookieless-tracking)
   - [Dispatching](#dispatching)
 - [Migration Guide](#migration-guide)
@@ -220,6 +221,147 @@ MatomoTracker.instance.trackPageViewWithName(
 ```
 
 The naming of the dimensions is important and explained in more detail in the documentation of [`trackDimensions`](https://pub.dev/documentation/matomo_tracker/latest/matomo_tracker/MatomoTracker/trackDimensions.html).
+
+## Media Tracking
+
+Track how videos and audios are played: impressions, plays, watched time and which parts were watched. It works with any player, since you forward the state of your player to a `MediaSession`.
+
+> **Requirement:** the paid [Media Analytics](https://plugins.matomo.org/MediaAnalytics) plugin must be installed on your Matomo server.
+
+### 1. Create a session
+
+One `MediaSession` stands for one playback of one media. Creating it tracks the impression, so create it when the media is shown, after `MatomoTracker.instance.initialize()` has completed.
+
+```dart
+final session = MediaSession(
+  type: MediaType.video, // or MediaType.audio
+  resource: 'https://example.com/movie.mp4',
+  title: 'My Movie',
+  playerName: 'video_player',
+);
+```
+
+### 2. Forward the state of your player
+
+| Call | When |
+|---|---|
+| `play()` | The media starts or resumes. |
+| `pause()` | The media is paused, **or the user leaves it before its end**. |
+| `update(...)` | Regularly while playing, at least every 5 seconds. Takes the `position` and `length`, and optionally the `width`, `height` and `fullscreen` state of the player. |
+| `seekStart()` / `seekFinish()` | Around seeking or buffering, so this time is not counted as watched. |
+| `finish()` | The media was played until its end. |
+
+All of them can be called repeatedly, for instance from a listener. The session measures the watched time and limits the requests: the first one is sent after 1 second of playback, then one every 10 seconds, and one on `pause()` and `finish()`.
+
+For instance with `video_player`:
+
+```dart
+void trackPlayer(VideoPlayerController controller, MediaSession session) {
+  controller.addListener(() {
+    final value = controller.value;
+    if (value.isCompleted) {
+      session.finish();
+      return;
+    }
+    value.isBuffering ? session.seekStart() : session.seekFinish();
+    value.isPlaying ? session.play() : session.pause();
+    session.update(position: value.position, length: value.duration);
+  });
+}
+```
+
+Call `session.pause()` when you dispose the player. Do not call `finish()` there, it would report the media as watched until its end.
+
+### 3. Resume a media
+
+If the user opens another media, or closes the player, and comes back later, continue with **the same session**. A new session is a new playback, and counts as a second play. Keep the sessions outside of the player widget so they are not lost when it is closed:
+
+```dart
+final sessions = <String, MediaSession>{};
+
+MediaSession sessionFor(String id, String url, String title) =>
+    sessions.putIfAbsent(
+      id,
+      () => MediaSession(
+        type: MediaType.video,
+        resource: url,
+        title: title,
+      ),
+    );
+
+/// Forgets the session, so that a replay is a new playback.
+void onCompleted(String id) => sessions.remove(id)?.finish();
+```
+
+Sessions are only kept in memory: after a restart of the app, a resumed media is a new playback.
+
+See [`example/lib/media_page.dart`](https://github.com/Floating-Dartists/matomo-tracker/blob/main/example/lib/media_page.dart) for a complete page which switches between videos.
+
+### Linking the media to a page
+
+You do not have to set anything. A session stays linked to the page it was created on, even if the media keeps playing while the user navigates, e.g. in a mini player:
+
+| | `pvId` | `path` |
+|---|---|---|
+| You set it | yours (6 characters) | yours, or a full URL like `https://example.com/movies/1` |
+| Not set, a page view was tracked | the one of the last page view | the one of the last page view |
+| Not set, no page view was tracked | generated from the `contentId`, or the id of the session without one | none, the `contentBaseUrl` is used |
+
+To set them, for instance in a `State` with `TraceableClientMixin`:
+
+```dart
+MediaSession createSession() => MediaSession(
+      type: MediaType.video,
+      resource: 'https://example.com/movie.mp4',
+      pvId: pvId,
+      path: path,
+      contentId: '42', // optional, only used without a pvId and a page view
+      referrer: 'https://example.com/home', // optional, a full URL
+      dimensions: {'dimension1': 'premium'}, // optional
+    );
+```
+
+### Do not lose data when the app is closed
+
+The operating system can restrict the network or stop your app while it is in the background. Use a persistent queue so that pending requests are sent on the next launch, see [Dispatching](#dispatching).
+
+### Without a session
+
+`trackMedia` sends a single request, if you want to handle everything yourself. You then have to keep the `id` for the whole playback, measure `timeSpent` without the pauses, and send an update about every 10 seconds:
+
+```dart
+void trackProgress() => MatomoTracker.instance.trackMedia(
+      mediaInfo: MediaInfo(
+        id: 'a1B2c3', // unique per playback
+        type: MediaType.video,
+        resource: 'https://example.com/movie.mp4',
+        title: 'My Movie',
+        timeSpent: const Duration(seconds: 20), // total, zero for an impression
+        position: const Duration(seconds: 35),
+        length: const Duration(seconds: 90),
+      ),
+    );
+```
+
+It takes the same optional `pvId`, `path`, `referrer` and `dimensions` as a session. Without a `pvId` and a page view, the `pvId` is generated from the `id`.
+
+### Good to know
+
+* The watched time is real time: 10 minutes of video played at double speed are 5 minutes.
+* For live streams, leave `length` to `null`. A zero or negative `length` from the player is not sent either.
+* `MediaSession` does not send play or pause events. Use `trackEvent` with `pvId: session.pvId` if you need them.
+* The `title` is also sent as the action name.
+* The user is the one of the tracker, see [Using userId](#using-userid).
+
+### Troubleshooting
+
+| Problem | Check |
+|---|---|
+| No data in the Media reports | Is the Media Analytics plugin active? Are the requests sent? Initialize with `verbosityLevel: Level.all` and look for `ma_id`. Has the user opted out? A `200` response alone does not prove that the server recorded them, check the Visits Log. |
+| Only impressions, no plays | Are `play()` **and** `update()` called while the media is playing? Is `seekFinish()` called after `seekStart()`? |
+| One playback is counted several times | Is the session created again, e.g. in `build` or when the player is reopened? |
+| Every media is reported as completed | Is `finish()` called when the player is closed? Use `pause()`. |
+| `UninitializedMatomoInstanceException` | Was the session created before `initialize()` completed? |
 
 ## Cookieless Tracking
 

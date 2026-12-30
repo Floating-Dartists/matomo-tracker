@@ -4,6 +4,7 @@ import 'package:matomo_tracker/src/dispatch_settings.dart';
 import 'package:matomo_tracker/src/event_info.dart';
 import 'package:matomo_tracker/src/exceptions.dart';
 import 'package:matomo_tracker/src/matomo.dart';
+import 'package:matomo_tracker/src/media_info.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../ressources/mock/data.dart';
@@ -252,6 +253,62 @@ void main() {
       );
     });
 
+    group('trackMedia', () {
+      final mediaInfo = MediaInfo(
+        id: matomoMediaId,
+        type: MediaType.video,
+        resource: matomoMediaResource,
+      );
+
+      uninitializedTest((t) async => t.trackMedia(mediaInfo: mediaInfo));
+
+      testTracking(
+        'it should be able to trackMedia',
+        (tracker) => tracker.trackMedia(mediaInfo: mediaInfo),
+        extraExpectations: (tracker) {
+          final action = tracker.queue.last;
+          for (final MapEntry(:key, :value) in wantedMediaMap.entries) {
+            expect(action, containsPair(key, value));
+          }
+        },
+      );
+
+      test('it should generate a stable pvId without a page view', () async {
+        final tracker = await getInitializedMatomoTracker();
+        tracker
+          ..trackMedia(mediaInfo: mediaInfo)
+          ..trackMedia(mediaInfo: mediaInfo);
+
+        expect(tracker.queue.first['pv_id'], hasLength(6));
+        expect(tracker.queue.last['pv_id'], tracker.queue.first['pv_id']);
+      });
+
+      test('it should attach the last page view', () async {
+        final tracker = await getInitializedMatomoTracker();
+        tracker.trackPageViewWithName(
+          actionName: matomoActionName,
+          pvId: matomoPvId,
+          path: matomoActionPath,
+        );
+        tracker.trackMedia(mediaInfo: mediaInfo);
+
+        expect(tracker.queue.last['pv_id'], matomoPvId);
+        expect(tracker.queue.last['url'], tracker.queue.first['url']);
+      });
+
+      test('it should reject invalid dimensions', () async {
+        final tracker = await getInitializedMatomoTracker();
+
+        expect(
+          () => tracker.trackMedia(
+            mediaInfo: mediaInfo,
+            dimensions: {'invalid': 'value'},
+          ),
+          throwsArgumentError,
+        );
+      });
+    });
+
     testTracking('it should be able to trackDimensions', (tracker) async {
       tracker.trackDimensions(
         dimensions: matomoTrackerDimensions,
@@ -494,6 +551,33 @@ void main() {
         );
       },
     );
+  });
+
+  group('last page view', () {
+    test('should throw if not initialized', () {
+      expect(
+        () => MatomoTracker().lastPvId,
+        throwsA(isA<UninitializedMatomoInstanceException>()),
+      );
+      expect(
+        () => MatomoTracker().lastPath,
+        throwsA(isA<UninitializedMatomoInstanceException>()),
+      );
+    });
+
+    test('should be null without a page view, then the last one', () async {
+      final tracker = await getInitializedMatomoTracker();
+      expect(tracker.lastPvId, isNull);
+      expect(tracker.lastPath, isNull);
+
+      tracker.trackPageViewWithName(
+        actionName: matomoActionName,
+        pvId: matomoPvId,
+        path: matomoActionPath,
+      );
+      expect(tracker.lastPvId, matomoPvId);
+      expect(tracker.lastPath, matomoActionPath);
+    });
   });
 
   group('url getter', () {

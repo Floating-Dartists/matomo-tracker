@@ -10,6 +10,8 @@ export 'src/exceptions.dart';
 export 'src/local_storage/local_storage.dart';
 export 'src/logger/log_record.dart' show Level;
 export 'src/matomo.dart';
+export 'src/media_info.dart';
+export 'src/media_session.dart';
 export 'src/observers/matomo_global_observer.dart';
 export 'src/observers/matomo_local_observer.dart';
 export 'src/performance_info.dart';
